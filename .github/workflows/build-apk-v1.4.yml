@@ -1,9 +1,11 @@
+
 name: Build Counter 20 APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -11,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,13 +26,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses and install packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+          accept-android-sdk-licenses: true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -40,20 +42,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           ARCHIVE="Counter20-v1.4-GitHub.zip"
+
           if [ ! -f "$ARCHIVE" ]; then
-            echo "ERROR: $ARCHIVE was not found in the repository root."
-            echo "Upload the ZIP file to the root of the GitHub repository."
+            echo "ERROR: ZIP file not found in repository root."
             exit 1
           fi
+
           mkdir -p extracted
           unzip -q "$ARCHIVE" -d extracted
+
           PROJECT_DIR="$(find extracted -name settings.gradle -type f -print -quit | xargs -r dirname)"
+
           if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "ERROR: A valid Android Gradle project was not found inside the ZIP."
+            echo "ERROR: Valid Android Gradle project not found."
             find extracted -maxdepth 6 -type f | sort | head -150
             exit 1
           fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project: $PROJECT_DIR"
 
@@ -61,11 +68,19 @@ jobs:
         shell: bash
         run: |
           set +e
-          gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/counter20-build.log"
+
+          gradle -p "$PROJECT_DIR" :app:assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --console=plain 2>&1 | tee "$RUNNER_TEMP/counter20-build.log"
+
           BUILD_STATUS=${PIPESTATUS[0]}
+
           if [ "$BUILD_STATUS" -ne 0 ]; then
             echo "::group::Relevant build errors"
-            grep -n -B 5 -A 25 -E 'What went wrong:|error:|FAILURE:|Could not|SDK location|failed' "$RUNNER_TEMP/counter20-build.log" | tail -n 180 || tail -n 120 "$RUNNER_TEMP/counter20-build.log"
+            grep -n -B 5 -A 25 -E 'What went wrong:|error:|FAILURE:|Could not|SDK location|failed' \
+              "$RUNNER_TEMP/counter20-build.log" | tail -n 180 \
+              || tail -n 120 "$RUNNER_TEMP/counter20-build.log"
             echo "::endgroup::"
             exit "$BUILD_STATUS"
           fi
@@ -84,3 +99,4 @@ jobs:
           name: Counter20-v1.4-build-log
           path: ${{ runner.temp }}/counter20-build.log
           if-no-files-found: ignore
+          
