@@ -29,10 +29,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 
           if [ ! -d "$SDK_ROOT" ]; then
-            echo "ERROR: Android SDK directory not found: $SDK_ROOT"
+            echo "ERROR: Android SDK not found: $SDK_ROOT"
             exit 1
           fi
 
@@ -40,20 +40,20 @@ jobs:
             -type f -name sdkmanager -print -quit 2>/dev/null || true)"
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found in $SDK_ROOT"
+            echo "ERROR: sdkmanager not found"
             exit 1
           fi
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-          echo "Using SDK: $SDK_ROOT"
-          echo "Using sdkmanager: $SDKMANAGER"
+          echo "SDK: $SDK_ROOT"
+          echo "SDKMANAGER: $SDKMANAGER"
 
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < <(yes)
+          yes | "$SDKMANAGER" \
+            --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
@@ -107,12 +107,26 @@ jobs:
       - name: Build debug APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -o pipefail
 
           gradle -p "$PROJECT_DIR" :app:assembleDebug \
             --no-daemon \
             --stacktrace \
             --console=plain 2>&1 | tee "$RUNNER_TEMP/counter20-build.log"
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: APK was not created or is empty."
+            exit 1
+          fi
+
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
